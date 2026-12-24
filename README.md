@@ -1,6 +1,6 @@
-# Lmstudio
+# LM Studio
 
-Use LMStudio endpoints for local models
+Use LM Studio endpoints for local models
 
 ## Develop
 
