@@ -24,9 +24,9 @@ type Listed = {
 /** pi's thinking levels that LM Studio takes as `reasoning_effort` under the same name. */
 const EFFORTS = ["minimal", "low", "medium", "high", "xhigh"] as const;
 
-/** The chat models LM Studio at `address` has downloaded; throws when it doesn't answer with a list. */
+/** The chat models LM Studio at `address` (`lmStudioAddress`'s) has downloaded; throws when it doesn't answer with a list. */
 export async function listModels(address: string, signal: AbortSignal): Promise<LmStudioModel[]> {
-	const response = await fetch(new URL("/api/v1/models", address), { signal });
+	const response = await fetch(`${address}/api/v1/models`, { signal });
 	if (!response.ok) throw new Error(`/api/v1/models answered ${response.status}`);
 	const body = (await response.json()) as { models?: unknown } | null;
 	if (!Array.isArray(body?.models)) throw new Error("/api/v1/models answered no model list (LM Studio 0.4 or later?)");
@@ -49,7 +49,7 @@ function definition(listed: Listed, address: string): LmStudioModel {
 		name: listed.display_name ?? listed.key,
 		api: "openai-completions",
 		provider: LM_STUDIO_PROVIDER,
-		baseUrl: new URL("/v1", address).href,
+		baseUrl: `${address}/v1`,
 		reasoning: efforts.some((effort) => effort !== "off"),
 		thinkingLevelMap: thinkingLevels(efforts),
 		input: listed.capabilities?.vision === true ? ["text", "image"] : ["text"],

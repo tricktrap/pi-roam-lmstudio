@@ -5,13 +5,13 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { it, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
 import { normalizeContext } from "@earendil-works/pi-roam/v1/server";
-import { ids, kindServer, modelProviderCases } from "@earendil-works/pi-roam/v1/testing";
-import { LmStudioModels } from "../contract.ts";
+import { ids, kindServer, modelProviderCases, within } from "@earendil-works/pi-roam/v1/testing";
+import { LM_STUDIO_ADDRESS, LmStudioModels, lmStudioAddress } from "../contract.ts";
 import { listModels } from "../lm-studio.ts";
 import { lmstudioPlugin } from "../plugin.ts";
-import { lmStudioServer } from "../server.ts";
+import lmStudioServer from "../server.ts";
 import { lmStudioProvider } from "../worker.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -65,12 +65,12 @@ async function lmStudio(t: TestContext, models: { list: readonly object[] } = { 
 	return { address: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, asked, close };
 }
 
-/** The kind's server over LM Studio at `address`, and a provider made in Pi. */
-async function made(t: TestContext, address: string) {
-	const plugin = { name: lmstudioPlugin.name, root: ROOT, server: lmStudioServer(address) };
+/** The kind's server, and a provider made in Pi over LM Studio at `address` (none: made with nothing entered). */
+async function made(t: TestContext, address?: string) {
+	const plugin = { name: lmstudioPlugin.name, root: ROOT, server: lmStudioServer };
 	const k = await kindServer(plugin, LmStudioModels, context);
 	t.after(() => k.close());
-	return { k, provider: await k.thingIn(k.pi) };
+	return { k, provider: await k.thingIn(k.pi, "LM Studio", address === undefined ? {} : { address }) };
 }
 
 modelProviderCases("LM Studio's models", async (t) => {
@@ -124,6 +124,43 @@ it("follows LM Studio at a Refresh, and says so when it is gone", async (t) => {
 		while (ref.info.value.catalog.kind !== "failed") await new Promise((resolve) => setTimeout(resolve, 10));
 		assert.deepEqual(shown(), []);
 	});
+});
+
+it("moves to another address for an Admin, its models with it; refuses what is none", async (t) => {
+	const [one, two] = [await lmStudio(t, { list: [listed("one")] }), await lmStudio(t, { list: [listed("two")] })];
+	const { k, provider } = await made(t, one.address);
+	const [ann, ben] = [await k.person("Ann"), await k.person("Ben")];
+	await k.role(k.pi, provider, { kind: "person", person: ann.person }, "admin");
+	await k.role(k.pi, provider, { kind: "person", person: ben.person }, "viewer");
+	await k.holding(ann, k.pi, provider, async (ref, ctx) => {
+		assert.equal(ref.address.value, one.address);
+		await assert.rejects(ref.setAddress!({ address: "ftp://x" }, ctx), { code: "invalid" });
+		await ref.setAddress!({ address: `${two.address}/v1/` }, ctx);
+		await until(ref.address, (address) => address === two.address, within("the address", ctx));
+		await until(ref.models, ({ rows }) => rows[0]?.model === "two", within("the other server's models", ctx));
+		two.close();
+		await ref.setAddress!({ address: one.address }, ctx);
+		await until(ref.models, ({ rows }) => rows[0]?.model === "one", within("the first server's models", ctx));
+	});
+	await k.holding(ben, k.pi, provider, async (ref) => {
+		assert.equal(ref.address.value, one.address);
+		assert.equal(ref.setAddress, undefined);
+	});
+});
+
+it("keeps a provider that never had an address on this device's LM Studio", async (t) => {
+	const { k, provider } = await made(t);
+	const ann = await k.person("Ann");
+	await k.role(k.pi, provider, { kind: "person", person: ann.person }, "admin");
+	await k.holding(ann, k.pi, provider, async (ref) => assert.equal(ref.address.value, LM_STUDIO_ADDRESS));
+});
+
+it("reads an address as people type it", () => {
+	assert.equal(lmStudioAddress(" 192.168.1.5:1234 "), "http://192.168.1.5:1234");
+	assert.equal(lmStudioAddress("localhost:1234/v1"), "http://localhost:1234");
+	assert.equal(lmStudioAddress("https://gpu.example/lm/v1/"), "https://gpu.example/lm");
+	for (const none of ["", "ftp://x", "http://", "http://user:pass@x", "http://x?key=1"])
+		assert.equal(lmStudioAddress(none), undefined, none);
 });
 
 it("asks chat completions as LM Studio takes it, and reads its reasoning and answer", async (t) => {

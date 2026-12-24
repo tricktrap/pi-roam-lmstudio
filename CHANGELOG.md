@@ -2,4 +2,4 @@
 
 ### Added
 
-- First version: a model provider for the LM Studio server on this device.
+- First version: a model provider for LM Studio servers, on this device or at another address.
