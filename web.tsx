@@ -1,48 +1,70 @@
-// The counter on the page: the kind's title and icon, its one view (the count, and +1 for those who may count), its
-// texts.
-import { Button, Stack, Text } from "@earendil-works/elanor-react";
+// LM Studio's models on the page: the kind's title and icon, its status line, and its Settings part (its models, when
+// they were read with Refresh for Manage, and why they can't be listed). Making one asks for nothing.
+import { Notice, Stack, Text } from "@earendil-works/elanor-react";
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import {
-	AddIcon,
 	ErrorLine,
-	type ThingViewProps,
+	NeurologyIcon,
+	RowList,
+	type ThingSettingsProps,
 	thingPage,
 	useAction,
 	useMessages,
+	useMessageText,
 } from "@earendil-works/pi-roam/v1/web";
-import { CounterKind, CounterView } from "./contract.ts";
+import { ModelsRefreshedRow, ModelsRow } from "@earendil-works/pi-roam/v1/web/providers";
+import { LmStudioModels } from "./contract.ts";
 import { messages } from "./messages.ts";
 
+const STATUS_READ = ["info"] as const;
+const SETTINGS_READ = ["info", "models", "modelsRefreshedAt"] as const;
+
 export default defineFacet((_host, self) => {
-	thingPage(self, CounterKind, {
+	thingPage(self, LmStudioModels, {
 		title: messages.message("kindTitle"),
-		icon: AddIcon,
-		views: [
-			{ id: CounterView, title: messages.message("view"), area: "main", component: CounterScreen, read: ["count"] },
-		],
+		icon: NeurologyIcon,
+		views: [],
+		configuration: true,
+		status: { component: LmStudioStatus, read: STATUS_READ },
+		settings: { component: LmStudioSettings, read: SETTINGS_READ },
 	});
 	self.contribute(Translations, messages.translations);
 });
 
-/** A counter: its count for a reader, +1 for a counter. */
-function CounterScreen({ held }: ThingViewProps<typeof CounterKind, ["count"]>) {
-	const { count } = held.data; // there: the view renders once its hold is ready
-	const write = held.can.write; // undefined without Write
-	const action = useAction(held);
+/** The status line: that LM Studio runs; nothing while it doesn't answer (the Settings part says why). */
+function LmStudioStatus({ held }: ThingSettingsProps<typeof LmStudioModels, typeof STATUS_READ>) {
 	const { t } = useMessages(messages);
+	return held.data.info.catalog.kind === "listed" ? <Text>{t("running")}</Text> : null;
+}
+
+/** The Settings part: see the file's head. */
+function LmStudioSettings({ held, readOnly }: ThingSettingsProps<typeof LmStudioModels, typeof SETTINGS_READ>) {
+	const { info, models, modelsRefreshedAt } = held.data;
+	const text = useMessageText();
+	const refresh = readOnly ? undefined : held.can.manage?.refreshModels;
+	const refreshing = useAction(held.can.manage);
 	return (
-		<Stack gap="small">
-			<Text data-counter-count={count}>{count}</Text>
-			{write !== undefined && (
-				<Button
-					data-counter-increment
-					pending={action.pending}
-					onClick={() => action.run((ctx) => write.increment(ctx))}
-				>
-					{t("increment")}
-				</Button>
+		<Stack align="stretch" gap="small">
+			<RowList>
+				<ModelsRow models={models.rows} providerName={info.providerName} />
+				<ModelsRefreshedRow
+					refresh={
+						refresh === undefined
+							? undefined
+							: { run: () => void refreshing.run((ctx) => refresh({}, ctx)), pending: refreshing.pending }
+					}
+					refreshedAt={modelsRefreshedAt}
+				/>
+			</RowList>
+			{info.catalog.kind === "failed" ? (
+				<Notice.Root defaultOpen live={false} semantic="negative">
+					<Notice.Icon />
+					<Notice.Title>{text(info.catalog.message)}</Notice.Title>
+					<Notice.Detail>{info.catalog.details}</Notice.Detail>
+				</Notice.Root>
+			) : (
+				<ErrorLine text={refreshing.error} />
 			)}
-			<ErrorLine text={action.error} />
 		</Stack>
 	);
 }
