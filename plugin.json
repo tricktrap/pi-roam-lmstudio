@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "tricktrap.lmstudio",
+	"version": "0.1.0",
+	"title": "LM Studio",
+	"description": "Use LM Studio endpoints for local models"
+}
